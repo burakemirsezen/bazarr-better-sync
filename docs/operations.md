@@ -57,6 +57,7 @@ There is no built-in login or API authentication, as requested. Direct service a
 | GET | `/api/catalog` | `{data: [...]}` imported targets. |
 | GET | `/api/jobs` | Up to 500 recent jobs. |
 | GET | `/api/jobs/{id}` | Report, cues, evidence/preview. |
+| GET | `/api/workers` | Configured GPU worker names with `last_seen`, `online` (seen within 90 s) and active `job_id`. In memory; resets on restart. Never includes tokens. |
 | POST | `/api/catalog/import` | `{}`; returns imported count and `enqueued: 0`. |
 | POST | `/api/catalog/queue` | `{ids: [explicit target IDs]}`; 1–500 eligible targets. |
 | POST | `/api/jobs` | `{media_path, subtitle_path, language: "en", audio_index?: integer}`. |

@@ -106,6 +106,19 @@ class WorkerProtocolTests(unittest.TestCase):
         self.assertEqual(self.call("GET", f"/worker/v1/jobs/{ident}/audio", headers={"X-BBS-Lease": "forged"})[0], 403)
         self.assertEqual(self.call("POST", f"/worker/v1/jobs/{ident}/heartbeat", {"lease_token": claim["lease_token"]})[0], 200)
 
+    def test_worker_presence_for_operator_ui(self):
+        status, body = self.call("GET", "/api/workers", token=None)
+        self.assertEqual(status, 200)
+        self.assertEqual(body["data"], [{"name": "desk", "last_seen": None, "job_id": None, "online": False}])
+        self.call("POST", "/worker/v1/claim", {"protocol": 1}, token="wrong")
+        self.assertFalse(self.call("GET", "/api/workers", token=None)[1]["data"][0]["online"])
+        ident = self.ready_job()
+        self.claim()
+        worker = self.call("GET", "/api/workers", token=None)[1]["data"][0]
+        self.assertTrue(worker["online"])
+        self.assertEqual(worker["job_id"], ident)
+        self.assertNotIn(TOKEN, json.dumps(worker))
+
     def test_result_becomes_reviewable_proposal_without_touching_the_file(self):
         ident = self.ready_job()
         claim = self.claim()

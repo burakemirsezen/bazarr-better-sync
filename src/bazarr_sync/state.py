@@ -169,6 +169,13 @@ class State:
                 expired.append(row["job_id"])
         return expired
 
+    def active_workers(self):
+        """Worker name -> job id for every unexpired active lease."""
+        with self.connect() as db:
+            rows = db.execute("SELECT worker, job_id FROM attempts WHERE status='active' AND expires>? ORDER BY created",
+                              (time.time(),)).fetchall()
+        return {r["worker"]: r["job_id"] for r in rows}
+
     def attempts(self, job_id):
         with self.connect() as db:
             return [{k: r[k] for k in r.keys() if k != "lease_hash"}

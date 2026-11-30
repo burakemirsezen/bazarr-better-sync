@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import threading
+import time
 import uuid
 from urllib.parse import urlsplit
 
@@ -19,6 +20,8 @@ class LeaseConflict(Exception):
 
 WORKER_STATES = {"awaiting_worker", "worker_running"}
 RESULT_BODY_LIMIT = 16 * 1024 * 1024
+# Workers poll every 30 s by default; three missed polls marks one offline in the UI.
+WORKER_ONLINE_SECONDS = 90
 
 
 def file_identity(path):
@@ -55,6 +58,7 @@ class Application:
         self.stopping = threading.Event()
         self.worker = None
         self.worker_error = None
+        self.worker_seen = {}  # worker name -> last authenticated request (in memory, resets on restart)
 
     def prepare(self, payload, *, local_paths=False):
         # Only internal callers may identify paths already mapped at submission.
@@ -207,8 +211,17 @@ class Application:
                 return name
         return None
 
+    def worker_status(self):
+        """Read-only presence summary for the operator UI; never exposes tokens."""
+        now, busy = time.time(), self.state.active_workers()
+        workers = []
+        for name in sorted(self.config.worker_tokens):
+            seen = self.worker_seen.get(name)
+            workers.append({"name": name, "last_seen": seen, "job_id": busy.get(name),
+                            "online": seen is not None and now - seen <= WORKER_ONLINE_SECONDS})
+        return {"backend": self.config.backend, "online_seconds": WORKER_ONLINE_SECONDS, "data": workers}
+
     def active_attempt(self, ident, token):
-        import time
         attempt = self.state.attempt(ident, token)
         if attempt is None:
             raise PermissionError("Unknown lease for this job")
@@ -435,6 +448,7 @@ def make_handler(app):
             worker = app.worker_name(self.headers.get("Authorization"))
             if worker is None:
                 return self.respond(401, {"error": "Worker authentication required"})
+            app.worker_seen[worker] = time.time()
             parts = route.strip("/").split("/")
             try:
                 if method == "POST" and parts == ["worker", "v1", "claim"]:
@@ -494,6 +508,8 @@ def make_handler(app):
                 return self.respond(200, {"data": app.state.catalog()})
             if route == "/api/jobs":
                 return self.respond(200, {"data": [app.public_job(j) for j in app.state.jobs()]})
+            if route == "/api/workers":
+                return self.respond(200, app.worker_status())
             if route.startswith("/api/jobs/"):
                 job = app.state.job(route.rsplit("/", 1)[-1])
                 return self.respond(200, app.public_job(job)) if job else self.respond(404, {"error": "Job not found"})
